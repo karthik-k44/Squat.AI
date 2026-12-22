@@ -1,0 +1,387 @@
+schema_version: "1.0"
+skill_id: "starting_strength_low_bar_squat"
+title: "Low-Bar Barbell Squat Assessment Skill"
+source_document:
+  filename: "Document_for_skill.pdf"
+  description: "Starting Strength squat chapter excerpt (reference pages 1-35; combined PDF pages 4-38)"
+  page_citation_note: >
+    Rules cite section titles from the supplied reference text. Because the pasted
+    text did not include explicit PDF page-break markers, verify exact reference page
+    numbers (1-35) against Document_for_skill.pdf before finalizing external citations.
+
+general_principles:
+  - "Never invent numeric thresholds and present them as document requirements."
+  - "Distinguish observed points (model-detected joint centers, tracked bar/plate) from estimated proxies (shorts-crease apex, top of patella, midfoot, shoulder-fallback bar)."
+  - "Return cannot_assess whenever a criterion requires a non-side view, is occluded/out of frame, or tracking confidence is insufficient."
+  - "The reference describes the low-bar back squat as the standard ('the squat'). If bar placement appears high-bar or front-squat, note that distinction explicitly."
+
+criteria:
+  - id: "depth_below_parallel"
+    name: "Squat Depth (Below Parallel)"
+    category: "bottom_position"
+    source_section: "The Squat; Squat Depth"
+    source_pages: "Ref pp. 1, 13–16"
+    side_view_status: "assessable"
+    side_view_notes: >
+      Primary criterion suited to side-view video, provided the hip, knee, and floor line
+      are visible. Pose estimators output hip and knee joint centers rather than the exact
+      shorts-crease apex (B) and top of the patella (A), so depth measurements are labeled
+      as estimated proxies and borderline reps near parallel carry uncertainty.
+    document_standard: >
+      The hip joint, identified by the apex in the crease of the shorts (B), must drop
+      below parallel (horizontally lower than) the top of the patella (A). Partial squats
+      (quarter, half, or 'undersurface of thigh parallel') do not meet standard.
+    has_numeric_threshold: true
+    threshold_type: "geometric_relation"
+    threshold_description: "hip_crease_y_below_patella_top_y (B lower than A relative to horizontal ground)"
+    metrics_used:
+      - "bottom_hip_minus_knee_dy_norm"
+      - "bottom_hip_knee_angle_deg"
+      - "min_hip_knee_visibility"
+    failure_cues:
+      - "Hip crease proxy remains above or level with the top-of-patella proxy at the lowest point of the rep."
+    feedback_guidance: >
+      Per the document ('The Important Things You're Going to Do Wrong' & 'Learning to Squat'),
+      if depth is high, check stance width, toe-out (~30 degrees), shoving knees out parallel
+      to feet, looking down at a spot 4-5 feet ahead, and committing to full depth.
+      If the lifter is borderline near parallel, state the proxy uncertainty explicitly.
+
+  - id: "bar_path_vertical_midfoot"
+    name: "Vertical Bar Path & Midfoot Balance"
+    category: "balance_efficiency"
+    source_section: "Loaded Human Movement"
+    source_pages: "Ref pp. 4–9"
+    side_view_status: "assessable"
+    side_view_notes: >
+      Requires both the barbell end/plate and the sole of the foot (heel + toe) to be
+      visible in side view. If the barbell is occluded or tracked via shoulder proxy,
+      report lower confidence or cannot_assess.
+    document_standard: >
+      Gravity acts strictly vertically. The most efficient bar path is a straight vertical
+      line directly over the midfoot (halfway between heel and toe of the sole). Any
+      horizontal deviation adds unnecessary leverage and wasted work. The document notes
+      that tolerable deviation shrinks as load increases, approaching zero at 1RM.
+    has_numeric_threshold: false
+    threshold_type: "qualitative_no_doc_number"
+    threshold_description: >
+      No fixed numeric horizontal drift cutoff is specified in the document. Any numerical
+      flag used by the app is an engineering heuristic only and must be disclosed as such.
+    metrics_used:
+      - "bar_horizontal_range_ratio_of_foot"
+      - "bar_mean_offset_from_midfoot_ratio"
+      - "bar_tracking_source"
+      - "bar_tracking_confidence"
+    failure_cues:
+      - "Substantial forward/backward horizontal drift away from the midfoot plumb line."
+      - "Barbell shifts forward toward the toes during descent or early ascent."
+    feedback_guidance: >
+      Keep the barbell balanced over the middle of the foot through the entire range of
+      motion. Per the document, balance errors often reflect an overly vertical back angle
+      or flopping forward without keeping the chest up and back tight.
+
+  - id: "back_angle_torso_inclination"
+    name: "Back Angle (Torso Inclination)"
+    category: "posture_mechanics"
+    source_section: "Loaded Human Movement; Learning to Squat"
+    source_pages: "Ref pp. 7–11, 18, 28, 34"
+    side_view_status: "assessable"
+    side_view_notes: >
+      Torso plane is approximated from the hip-to-shoulder vector relative to horizontal.
+      Camera tilt and loose clothing can introduce measurement error.
+    document_standard: >
+      In a low-bar back squat, the back angle (plane of torso relative to the floor) is
+      NOT vertical; Figure 2-13 descriptively notes 'about 45 degrees' at the bottom to
+      keep the bar over the midfoot and load the posterior chain. Avoid being too vertical
+      (often from high bar placement or faulty mental picture) or too horizontal (collapsing
+      chest / flopping forward).
+    has_numeric_threshold: false
+    threshold_type: "descriptive_reference_only"
+    threshold_description: >
+      Figure 2-13 mentions 'about 45 degrees' descriptively for the bottom position, not as
+      a strict pass/fail cutoff across all anthropometries. High-bar squats naturally require
+      a more vertical back angle.
+    metrics_used:
+      - "bottom_back_angle_deg"
+      - "back_angle_change_early_ascent_deg"
+      - "torso_visibility"
+    failure_cues:
+      - "Markedly vertical torso in the bottom of an apparent low-bar squat."
+      - "Excessive forward collapse (back angle drops sharply toward horizontal) on descent or ascent."
+    feedback_guidance: >
+      Sit back, lean forward enough to keep the bar over midfoot, lift the chest/elbows to
+      hold the back rigid in extension, and verify low-bar placement just below the spine of
+      the scapula. Note that individual anthropometry and high-bar style shift this angle.
+
+  - id: "hip_drive_ascent"
+    name: "Hip Drive Out of the Bottom"
+    category: "ascent_mechanics"
+    source_section: "Generating Hip Drive"
+    source_pages: "Ref pp. 1, 19–20, 34"
+    side_view_status: "assessable"
+    side_view_notes: >
+      Assessed from the coordination of hip vs. shoulder vertical rise and back angle change
+      during the first portion of ascent out of the bottom. This is an indirect kinematic
+      proxy for posterior chain recruitment.
+    document_standard: >
+      Drive the hips/sacral area straight up (not forward) out of the bottom of the squat.
+      Avoid lifting the chest first (making the back angle prematurely vertical) and avoid
+      letting the hips rise faster while the bar drops forward of midfoot.
+    has_numeric_threshold: false
+    threshold_type: "qualitative_no_doc_number"
+    threshold_description: >
+      No numeric velocity ratio or degree threshold is defined in the document.
+    metrics_used:
+      - "early_ascent_back_angle_delta_deg"
+      - "early_ascent_hip_vs_shoulder_rise_ratio"
+      - "bar_forward_drift_on_ascent_ratio"
+    failure_cues:
+      - "Back angle becomes steeply vertical immediately out of the bottom (chest lifts first)."
+      - "Back angle drops sharply toward horizontal while hips shoot up (flopping forward / good-morning pattern)."
+    feedback_guidance: >
+      Cue driving the butt/sacrum straight up out of the bottom like a chain pulling the hips
+      vertically, while keeping the eyes looking down and the chest/back angle tight.
+
+  - id: "continuous_turnaround_stretch_reflex"
+    name: "Continuous Turnaround (Stretch-Shortening Cycle)"
+    category: "tempo_rhythm"
+    source_section: "The Squat; Adding the Bar"
+    source_pages: "Ref pp. 2–3, 27"
+    side_view_status: "assessable"
+    side_view_notes: >
+      Measurable from vertical hip/bar displacement dwell time near the bottom of each rep.
+    document_standard: >
+      The squat uses a stretch-shortening cycle (stretch reflex). During loaded squatting,
+      the document instructs: 'Don't stop at the bottom. Just go down and immediately come
+      back up.' (Unloaded learning stretches pause briefly, not loaded work reps.)
+    has_numeric_threshold: false
+    threshold_type: "qualitative_no_doc_number"
+    threshold_description: >
+      No exact millisecond pause threshold is given in the document; dwell time is reported
+      descriptively with an engineering heuristic only for flagging clear pauses.
+    metrics_used:
+      - "bottom_dwell_seconds"
+    failure_cues:
+      - "Extended static pause at the bottom of a loaded squat rep."
+    feedback_guidance: >
+      Descend under control into full depth and immediately drive the hips up out of the
+      bottom to utilize the stretch reflex, unless intentionally performing a paused variation.
+
+  - id: "bar_placement_low_bar"
+    name: "Low-Bar Placement on Back"
+    category: "setup"
+    source_section: "Adding the Bar"
+    source_pages: "Ref pp. 10–12, 24–26, 35"
+    side_view_status: "partial"
+    side_view_notes: >
+      Frequently blocked by weight plates, arms, or shirts in a side-view video. Exact
+      location of the spine of the scapula is not directly detected by standard pose models.
+      Default to cannot_assess whenever obscured.
+    document_standard: >
+      Place the bar in the lowest secure position just below the spine of the scapula, on a
+      'shelf' above the posterior deltoids, trapped by lifting elbows and chest. Placing it
+      high on top of the traps forces a more vertical back angle like a front squat.
+    has_numeric_threshold: false
+    threshold_type: "anatomical_visual"
+    threshold_description: "No numeric coordinate threshold; visual anatomical placement relative to scapula."
+    metrics_used:
+      - "bar_to_shoulder_vertical_offset_ratio"
+      - "bar_tracking_source"
+      - "bar_tracking_confidence"
+    failure_cues:
+      - "Barbell visibly rests high on the upper traps/neck base with a very upright torso."
+    feedback_guidance: >
+      Lower the bar to just below the spine of the scapula and lift chest and elbows together
+      to trap it securely. If shoulder flexibility prevents this, work on stretching as noted
+      in 'Adding the bar'.
+
+  - id: "eye_gaze_neck_position"
+    name: "Eye Gaze & Cervical Spine Position"
+    category: "posture_mechanics"
+    source_section: "Generating Hip Drive"
+    source_pages: "Ref pp. 20–22, 34"
+    side_view_status: "partial"
+    side_view_notes: >
+      Only partially assessable if the head profile (ear and nose/eye landmarks) is visible
+      and not occluded by weight plates, rack uprights, or hair. Exact eye pupil gaze cannot
+      be confirmed from low-resolution video.
+    document_standard: >
+      Keep the chin down slightly and eyes fixed on the floor 4-5 feet in front of you
+      (neutral cervical spine). Looking up at the ceiling overextends the neck and slacks
+      the hamstrings, diminishing hip drive.
+    has_numeric_threshold: false
+    threshold_type: "qualitative_no_doc_number"
+    threshold_description: "Head/neck pitch is an estimated proxy for gaze; no exact degree cutoff is in the doc."
+    metrics_used:
+      - "head_pitch_vs_torso_deg"
+      - "head_landmark_visibility"
+    failure_cues:
+      - "Head tilted upward (nose markedly above ear relative to torso) looking toward the ceiling."
+    feedback_guidance: >
+      Fix eyes on a point on the floor 4-5 feet ahead (or low on the wall if close to a wall)
+      with the chin tucked slightly to keep the neck neutral and maintain posterior-chain tension.
+
+  - id: "heels_flat_foot_stability"
+    name: "Feet Flat on Floor (Heel Stability)"
+    category: "foot_balance"
+    source_section: "Generating Hip Drive"
+    source_pages: "Ref pp. 7–8, 18"
+    side_view_status: "partial"
+    side_view_notes: >
+      Assessable only if the shoes/feet are clearly inside the frame and not blocked by rack
+      bottom rails or safety pins.
+    document_standard: >
+      Feet remain flat on the floor throughout the squat, balancing weight over the midfoot.
+    has_numeric_threshold: false
+    threshold_type: "qualitative_no_doc_number"
+    threshold_description: "Measured via heel vertical rise relative to standing baseline."
+    metrics_used:
+      - "max_heel_rise_ratio_of_foot"
+      - "foot_visibility"
+    failure_cues:
+      - "Heel visibly lifts off the floor during descent or bottom turnaround."
+    feedback_guidance: >
+      Keep the entire foot flat and weight centered over the midfoot. Check balance and stance
+      if weight shifts forward onto the toes.
+
+  - id: "knee_forward_travel"
+    name: "Knee Position Relative to Toes (Side Profile)"
+    category: "bottom_position"
+    source_section: "Generating Hip Drive; Squat Depth"
+    source_pages: "Ref pp. 13–15, 18"
+    side_view_status: "partial"
+    side_view_notes: >
+      Side view shows anterior/posterior knee travel relative to toes, but CANNOT show whether
+      knees are shoved out laterally (valgus/varus).
+    document_standard: >
+      At the bottom of the low-bar squat, the knees are 'just a little in front of your toes'
+      rather than shoved excessively forward over the midfoot as in high-bar/partial squats.
+    has_numeric_threshold: false
+    threshold_type: "descriptive_reference_only"
+    threshold_description: "No numeric distance cutoff is stated in the document; report descriptively."
+    metrics_used:
+      - "bottom_knee_minus_toe_dx_ratio"
+      - "foot_visibility"
+    failure_cues:
+      - "Knees shoot far past the toes with a very upright torso."
+    feedback_guidance: >
+      Sit the hips back and establish proper back angle with full depth so anterior quad forces
+      are balanced by posterior hamstring forces.
+
+  - id: "walkout_and_rack_safety"
+    name: "Rack Height, Unrack & Re-Rack Safety"
+    category: "safety_setup"
+    source_section: "Adding the Bar"
+    source_pages: "Ref pp. 23, 25–28, 35"
+    side_view_status: "partial"
+    side_view_notes: >
+      Only assessable if the rack, unrack, and/or re-rack are captured inside the video clip.
+      Most clipped rep videos omit the unrack/re-rack and must return cannot_assess.
+    document_standard: >
+      Set rack height around mid-sternum. Unrack with both feet under the bar and muscles tight
+      (no lunge stance). Always step BACK out of the rack (about one step), never walk backwards
+      to re-rack. To re-rack, walk forward into the uprights until touching them, then lower.
+    has_numeric_threshold: false
+    threshold_type: "qualitative_procedural"
+    threshold_description: "Requires visual confirmation of rack position and step direction."
+    metrics_used:
+      - "clip_includes_walkout"
+    failure_cues:
+      - "Rack appears too high (tiptoeing to unrack/re-rack), lunging out, walking backwards to re-rack, or taking 3+ steps back."
+    feedback_guidance: >
+      Set hooks around mid-sternum height, take the bar tight with both feet under it, step back
+      one step, and walk forward into the rack uprights when finishing.
+
+  # ---------------------------------------------------------------------------
+  # Criteria that CANNOT be assessed from a pure side-view video
+  # Backend guardrails ALWAYS enforce status = "cannot_assess" for these rules.
+  # ---------------------------------------------------------------------------
+
+  - id: "stance_width"
+    name: "Stance Width (Heels Shoulder-Width)"
+    category: "setup_front_view"
+    source_section: "Learning to Squat"
+    source_pages: "Ref pp. 17, 34"
+    side_view_status: "cannot_assess"
+    side_view_notes: "Requires a front, rear, or overhead view to measure heel-to-heel width relative to shoulders."
+    document_standard: "Heels should be approximately shoulder width apart."
+    has_numeric_threshold: false
+    threshold_type: "unobservable_from_side_view"
+    threshold_description: "Not measurable from a single side-view camera."
+    metrics_used: []
+    failure_cues: []
+    feedback_guidance: "Film from the front or rear (at 45° or straight on) to check heel width relative to shoulders."
+
+  - id: "toe_out_angle"
+    name: "Toe-Out Angle (~30 Degrees)"
+    category: "setup_front_view"
+    source_section: "Learning to Squat"
+    source_pages: "Ref pp. 17, 34"
+    side_view_status: "cannot_assess"
+    side_view_notes: "Requires a front, rear, or overhead view to observe foot rotation angle."
+    document_standard: "Toes pointed out approximately 30 degrees."
+    has_numeric_threshold: true
+    threshold_type: "descriptive_reference_only"
+    threshold_description: "About 30 degrees outward — not observable from side view."
+    metrics_used: []
+    failure_cues: []
+    feedback_guidance: "Record an overhead or front/rear angle to verify toes are turned out about 30 degrees."
+
+  - id: "knees_shoved_out_tracking"
+    name: "Knees Shoved Out (Tracking Parallel to Feet)"
+    category: "front_view_tracking"
+    source_section: "Learning to Squat"
+    source_pages: "Ref pp. 17–18, 34"
+    side_view_status: "cannot_assess"
+    side_view_notes: "Lateral knee valgus/varus and thigh-to-foot alignment cannot be observed from a side view."
+    document_standard: "Shove knees out so thighs track parallel to the angled feet."
+    has_numeric_threshold: false
+    threshold_type: "unobservable_from_side_view"
+    threshold_description: "Requires front or rear 3D/oblique view."
+    metrics_used: []
+    failure_cues: []
+    feedback_guidance: "Film from the front or a ~45-degree rear/front diagonal to verify knees stay shoved out parallel to feet."
+
+  - id: "grip_width_symmetry"
+    name: "Grip Width & Symmetry"
+    category: "setup_rear_view"
+    source_section: "Adding the Bar"
+    source_pages: "Ref pp. 23–24"
+    side_view_status: "cannot_assess"
+    side_view_notes: "Requires a rear view showing hand position relative to bar knurl markings."
+    document_standard: "Even grip between the 16-17 in outer knurl edges and 32 in bench finger marks, as narrow as flexibility safely allows."
+    has_numeric_threshold: true
+    threshold_type: "unobservable_from_side_view"
+    threshold_description: "Requires rear view of bar markings and hands."
+    metrics_used: []
+    failure_cues: []
+    feedback_guidance: "Record from behind the lifter to verify even grip width and upper-back tightness."
+
+  - id: "wrist_thumb_alignment"
+    name: "Thumbs-On-Top & Straight Wrist Alignment"
+    category: "setup_rear_view"
+    source_section: "Adding the Bar"
+    source_pages: "Ref pp. 24–25"
+    side_view_status: "cannot_assess"
+    side_view_notes: "Hands and wrists are usually occluded by weight plates and perspective in side view."
+    document_standard: "Thumbs on top of the bar with wrists straight in line with forearms so weight rests on the back, not wrists/elbows."
+    has_numeric_threshold: false
+    threshold_type: "unobservable_from_side_view"
+    threshold_description: "Requires clear rear/close-up view unoccluded by plates."
+    metrics_used: []
+    failure_cues: []
+    feedback_guidance: "Use a close-up rear view to inspect wrist angle and thumb placement."
+
+  - id: "load_and_breath_hold"
+    name: "Barbell Load (%1RM) & Breath Hold (Valsalva)"
+    category: "non_visual"
+    source_section: "Loaded Human Movement; Adding the Bar"
+    source_pages: "Ref pp. 5–9, 27"
+    side_view_status: "cannot_assess"
+    side_view_notes: "Video alone cannot reliably determine lifter's % of 1RM or verify holding a big breath."
+    document_standard: "Take a big breath and hold it before descending. Balance tolerance tightens toward zero as load approaches 1RM."
+    has_numeric_threshold: false
+    threshold_type: "unobservable_from_side_view"
+    threshold_description: "Requires user-reported load/1RM and audio or direct observation."
+    metrics_used: []
+    failure_cues: []
+    feedback_guidance: "Log barbell weight relative to estimated 1RM and verify breath bracing directly before each rep."
