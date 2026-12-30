@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import cv2
 import numpy as np
@@ -19,17 +19,17 @@ except Exception:
     mp_python = None
     mp_vision = None
 
-BASE_DIR = Path(__file__).resolve().parent
-MODELS_DIR = BASE_DIR / "models"
-POSE_MODEL_PATH = MODELS_DIR / "pose_landmarker_full.task"
+from app.common.errors import PoseDependencyError
+from app.config.settings import POSE_MODEL_PATH
+
 POSE_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
     "pose_landmarker_full/float16/latest/pose_landmarker_full.task"
 )
 
 
-class PoseDependencyError(RuntimeError):
-    """Raised when MediaPipe Pose is not installed or model asset is unavailable."""
+# Shoulder spread / torso length. About 0 side-on, about 0.7 facing the camera (app setting).
+MAX_SIDE_VIEW_SHOULDER_SPREAD = 0.40
 
 
 # MediaPipe Pose landmark indices (same 33-point topology in Tasks & legacy Solutions)
@@ -95,6 +95,8 @@ def _pt(lm: Any, source: str = "observed_pose") -> dict[str, Any]:
         vis = getattr(lm, "presence", 1.0)
     if vis is None:
         vis = 1.0
+    if not (0.0 <= lm.x <= 1.0 and 0.0 <= lm.y <= 1.0):
+        vis = 0.0  # the model guessed a point outside the picture
     return {
         "x": round(float(lm.x), 5),
         "y": round(float(lm.y), 5),
@@ -119,13 +121,14 @@ def _choose_facing_side(raw_frames: list[dict[str, Any]]) -> str:
     return "left" if float(np.mean(left_scores)) >= float(np.mean(right_scores)) else "right"
 
 
-def _derive_proxies(side_pts: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _derive_proxies(
+    side_pts: dict[str, dict[str, Any]], aspect_ratio: float
+) -> dict[str, dict[str, Any]]:
     """Compute estimated anatomical proxies distinct from observed joint centers."""
     hip = side_pts["hip"]
     knee = side_pts["knee"]
     heel = side_pts["heel"]
     toe = side_pts["foot_index"]
-    shoulder = side_pts["shoulder"]
 
     # Midfoot: halfway between heel and toe of the sole (Figure 2-5 / 2-6)
     midfoot = {
@@ -135,22 +138,22 @@ def _derive_proxies(side_pts: dict[str, dict[str, Any]]) -> dict[str, dict[str, 
         "source": "estimated_proxy",
     }
 
-    # Shorts-crease apex (hip crease B) proxy: slightly above hip joint center
-    # NOTE: Heuristic proxy because pose models do not detect clothing crease directly.
-    torso_dx = shoulder["x"] - hip["x"]
-    torso_len = float(np.hypot(torso_dx, shoulder["y"] - hip["y"])) or 0.2
+    # The document judges depth by the crease of the shorts and the top of the kneecap, but the
+    # pose model gives joint centres. These offsets (fractions of thigh length) were set by eye
+    # from bottom-position frames of three test clips; the depth rule's margin covers their error.
+    thigh_dx = abs(hip["x"] - knee["x"]) * aspect_ratio
+    thigh = float(np.hypot(thigh_dx, hip["y"] - knee["y"])) or 1e-6
+    bent = thigh_dx / thigh  # 0 standing, 1 when the thigh is level
     hip_crease_proxy = {
-        "x": round(hip["x"], 5),
-        "y": round(hip["y"] - 0.04 * torso_len, 5),
-        "visibility": round(hip["visibility"] * 0.85, 4),
+        "x": hip["x"],
+        "y": round(hip["y"] - 0.10 * bent * thigh, 5),
+        "visibility": hip["visibility"],
         "source": "estimated_proxy",
     }
-
-    # Top-of-patella (A) proxy: slightly above knee joint center
     patella_top_proxy = {
-        "x": round(knee["x"], 5),
-        "y": round(knee["y"] - 0.06 * torso_len, 5),
-        "visibility": round(knee["visibility"] * 0.85, 4),
+        "x": knee["x"],
+        "y": round(knee["y"] - (0.10 + 0.15 * bent) * thigh, 5),
+        "visibility": knee["visibility"],
         "source": "estimated_proxy",
     }
 
@@ -162,7 +165,7 @@ def _derive_proxies(side_pts: dict[str, dict[str, Any]]) -> dict[str, dict[str, 
 
 
 def _extract_with_tasks_api(
-    frames: list[tuple[int, float, np.ndarray]],
+    frames: Iterable[tuple[int, float, np.ndarray]],
     min_detection_confidence: float,
     min_tracking_confidence: float,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -215,7 +218,7 @@ def _extract_with_tasks_api(
 
 
 def _extract_with_legacy_solutions(
-    frames: list[tuple[int, float, np.ndarray]],
+    frames: Iterable[tuple[int, float, np.ndarray]],
     model_complexity: int,
     min_detection_confidence: float,
     min_tracking_confidence: float,
@@ -262,7 +265,8 @@ def _extract_with_legacy_solutions(
 
 
 def extract_pose_sequence(
-    frames: list[tuple[int, float, np.ndarray]],
+    frames: Iterable[tuple[int, float, np.ndarray]],
+    aspect_ratio: float,
     model_complexity: int = 1,
     min_detection_confidence: float = 0.5,
     min_tracking_confidence: float = 0.5,
@@ -318,10 +322,11 @@ def extract_pose_sequence(
 
         sh_l = all_lms["left_shoulder"]
         sh_r = all_lms["right_shoulder"]
-        sh_spread = abs(sh_l["x"] - sh_r["x"])
+        sh_spread = abs(sh_l["x"] - sh_r["x"]) * aspect_ratio
         torso_len = float(
             np.hypot(
-                all_lms[f"{facing_side}_shoulder"]["x"] - all_lms[f"{facing_side}_hip"]["x"],
+                (all_lms[f"{facing_side}_shoulder"]["x"] - all_lms[f"{facing_side}_hip"]["x"])
+                * aspect_ratio,
                 all_lms[f"{facing_side}_shoulder"]["y"] - all_lms[f"{facing_side}_hip"]["y"],
             )
         )
@@ -336,7 +341,7 @@ def extract_pose_sequence(
         if side_pts["nose"]["y"] < 0.01 or side_pts["shoulder"]["y"] < 0.01:
             head_out_of_frame_frames += 1
 
-        proxies = _derive_proxies(side_pts)
+        proxies = _derive_proxies(side_pts, aspect_ratio)
         fr["landmarks"] = side_pts
         fr["proxies"] = proxies
         fr["far_side_hip_vis"] = all_lms[f"{opposite}_hip"]["visibility"]
@@ -353,6 +358,6 @@ def extract_pose_sequence(
         "feet_out_of_frame_ratio": round(feet_out_of_frame_frames / total, 3),
         "head_out_of_frame_ratio": round(head_out_of_frame_frames / total, 3),
         "mean_shoulder_spread_to_torso_ratio": round(mean_sh_ratio, 3),
-        "likely_non_side_view": mean_sh_ratio > 0.48,
+        "likely_non_side_view": mean_sh_ratio > MAX_SIDE_VIEW_SHOULDER_SPREAD,
     }
     return facing_side, pose_frames, framing_stats

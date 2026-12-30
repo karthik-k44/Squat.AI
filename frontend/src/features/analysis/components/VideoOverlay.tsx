@@ -1,12 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Layers, Eye, AlertTriangle } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Eye, Layers, Pause, Play } from "lucide-react";
 import type { OverlayFrame } from "../types";
 
 interface VideoOverlayProps {
   videoUrl: string;
   overlayFrames: OverlayFrame[];
   videoRef: React.RefObject<HTMLVideoElement>;
-  onTimeUpdate?: (timeSec: number) => void;
 }
 
 const SKELETON_EDGES: Array<[string, string]> = [
@@ -41,15 +40,32 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
   videoUrl,
   overlayFrames,
   videoRef,
-  onTimeUpdate,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [showSkeleton, setShowSkeleton] = useState(true);
   const [showBarPath, setShowBarPath] = useState(true);
   const [showDepthPlane, setShowDepthPlane] = useState(true);
   const [showMidfootPlumb, setShowMidfootPlumb] = useState(true);
-  const [activeBarSource, setActiveBarSource] = useState<string>("");
-  const [lowConfidence, setLowConfidence] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [slow, setSlow] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) video.play().catch(() => setLoadError(true));
+    else video.pause();
+  };
+
+  const toggleSlow = () => {
+    if (videoRef.current) videoRef.current.playbackRate = slow ? 1 : 0.5;
+    setSlow(!slow);
+  };
+
+  const hasBar = useMemo(() => overlayFrames.some((f) => f.bar?.x != null), [overlayFrames]);
 
   useEffect(() => {
     let rafId = 0;
@@ -75,7 +91,7 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
       if (ctx) {
         ctx.clearRect(0, 0, targetW, targetH);
         const t = video.currentTime || 0;
-        if (onTimeUpdate) onTimeUpdate(t);
+        setTime(t);
 
         const idx = findClosestFrame(overlayFrames, t);
         if (idx >= 0) {
@@ -84,14 +100,22 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
           const prx = fr.proxies;
           const bar = fr.bar;
 
-          setActiveBarSource(bar?.source || "");
-          setLowConfidence(!fr.detected || (bar?.source?.includes("proxy") ?? false));
+          const barLost = hasBar && bar?.x == null;
+          setNotice(!lms ? "Lifter not detected here" : barLost ? "Bar not visible here" : "");
 
-          const px = (x: number) => x * targetW;
-          const py = (y: number) => y * targetH;
+          // The picture is letterboxed inside the player, so map onto the picture, not the player.
+          const vw = video.videoWidth || targetW;
+          const vh = video.videoHeight || targetH;
+          const scale = Math.min(targetW / vw, targetH / vh);
+          const left = (targetW - vw * scale) / 2;
+          const top = (targetH - vh * scale) / 2;
+          const px = (x: number) => left + x * vw * scale;
+          const py = (y: number) => top + y * vh * scale;
+
+          const isHidden = (name: string) => lms?.[name]?.source === "estimated_hidden";
 
           // 1. Midfoot vertical plumb line (dashed cyan — estimated balance reference)
-          if (showMidfootPlumb && prx?.midfoot_proxy && prx.midfoot_proxy.visibility > 0.25) {
+          if (showMidfootPlumb && !isHidden("heel") && prx?.midfoot_proxy && prx.midfoot_proxy.visibility > 0.25) {
             const mx = px(prx.midfoot_proxy.x);
             ctx.save();
             ctx.strokeStyle = "rgba(56, 189, 248, 0.75)";
@@ -105,7 +129,7 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
           }
 
           // 2. Depth plane (estimated hip crease B vs top of patella A)
-          if (showDepthPlane && prx?.hip_crease_proxy && prx?.patella_top_proxy) {
+          if (showDepthPlane && !isHidden("hip") && !isHidden("knee") && prx?.hip_crease_proxy && prx?.patella_top_proxy) {
             const patY = py(prx.patella_top_proxy.y);
             const hipY = py(prx.hip_crease_proxy.y);
             const isBelow = prx.hip_crease_proxy.y > prx.patella_top_proxy.y;
@@ -149,49 +173,53 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
               ctx.stroke();
             }
 
-            // Solid dots for observed landmarks
+            // Solid dots are measured; hollow dots are guesses for joints hidden behind the plate.
             for (const pt of Object.values(lms)) {
               if (pt.visibility < 0.3) continue;
-              ctx.fillStyle = pt.visibility >= 0.6 ? "#f8fafc" : "#fbbf24";
               ctx.beginPath();
               ctx.arc(px(pt.x), py(pt.y), 4 * dpr, 0, Math.PI * 2);
-              ctx.fill();
+              if (pt.source === "estimated_hidden") {
+                ctx.lineWidth = 2 * dpr;
+                ctx.strokeStyle = "#f472b6";
+                ctx.stroke();
+              } else {
+                ctx.fillStyle = "#f8fafc";
+                ctx.fill();
+              }
             }
             ctx.restore();
           }
 
-          // 4. Bar path trail (solid amber if tracked directly, dashed pink if shoulder proxy)
+          // 4. Bar path: solid where the bar was measured, dashed across short gaps
           if (showBarPath) {
-            const startTrail = Math.max(0, idx - 90);
             ctx.save();
             ctx.lineWidth = 3 * dpr;
-            let started = false;
-            ctx.beginPath();
-            for (let k = startTrail; k <= idx; k++) {
-              const bp = overlayFrames[k].bar;
-              if (!bp || bp.x === null || bp.y === null) {
-                started = false;
-                continue;
-              }
-              if (!started) {
-                ctx.moveTo(px(bp.x), py(bp.y));
-                started = true;
-              } else {
-                ctx.lineTo(px(bp.x), py(bp.y));
-              }
-            }
-            const isProxy = bar?.source?.includes("proxy") ?? false;
-            ctx.strokeStyle = isProxy ? "rgba(244, 114, 182, 0.85)" : "rgba(251, 191, 36, 0.95)";
-            if (isProxy) ctx.setLineDash([5 * dpr, 5 * dpr]);
-            ctx.stroke();
-
-            if (bar && bar.x !== null && bar.y !== null) {
-              ctx.setLineDash([]);
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.95)";
+            for (let k = Math.max(1, idx - 90); k <= idx; k++) {
+              const a = overlayFrames[k - 1].bar;
+              const b = overlayFrames[k].bar;
+              if (a?.x == null || a.y == null || b?.x == null || b.y == null) continue;
+              const estimated = a.source === "interpolated" || b.source === "interpolated";
+              ctx.setLineDash(estimated ? [4 * dpr, 4 * dpr] : []);
               ctx.beginPath();
-              ctx.arc(px(bar.x), py(bar.y), 7 * dpr, 0, Math.PI * 2);
-              if (isProxy) {
-                ctx.strokeStyle = "#f472b6";
+              ctx.moveTo(px(a.x), py(a.y));
+              ctx.lineTo(px(b.x), py(b.y));
+              ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            if (bar?.x != null && bar.y != null) {
+              if (bar.radius) {
+                ctx.lineWidth = 1.5 * dpr;
+                ctx.strokeStyle = "rgba(251, 191, 36, 0.6)";
+                ctx.beginPath();
+                ctx.arc(px(bar.x), py(bar.y), bar.radius * vh * scale, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+              ctx.beginPath();
+              ctx.arc(px(bar.x), py(bar.y), 6 * dpr, 0, Math.PI * 2);
+              if (bar.source === "interpolated") {
                 ctx.lineWidth = 2.5 * dpr;
+                ctx.strokeStyle = "#fbbf24";
                 ctx.stroke();
               } else {
                 ctx.fillStyle = "#fbbf24";
@@ -208,7 +236,7 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [overlayFrames, showSkeleton, showBarPath, showDepthPlane, showMidfootPlumb, videoRef, onTimeUpdate]);
+  }, [overlayFrames, hasBar, showSkeleton, showBarPath, showDepthPlane, showMidfootPlumb, videoRef]);
 
   return (
     <div className="space-y-3">
@@ -216,20 +244,66 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
         <video
           ref={videoRef}
           src={videoUrl}
-          controls
           playsInline
-          className="block max-h-[calc(100vh-185px)] w-full object-contain"
+          muted
+          disablePictureInPicture
+          onClick={togglePlay}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+          onError={() => setLoadError(true)}
+          className="block max-h-[calc(100vh-235px)] cursor-pointer w-full object-contain"
         />
         <canvas
           ref={canvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
         />
-        {lowConfidence && (
-          <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-amber-500/90 px-3 py-1 text-xs font-medium text-slate-950 shadow">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            {activeBarSource.includes("proxy") ? "Bar occluded (estimated proxy)" : "Low pose confidence"}
+        {loadError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/90 p-6 text-center text-sm text-rose-200">
+            This video could not be played. Please upload it again.
           </div>
         )}
+        {notice && (
+          <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-amber-500/90 px-3 py-1 text-xs font-medium text-slate-950 shadow">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {notice}
+          </div>
+        )}
+      </div>
+
+      {/* Controls sit below the picture so they never cover the lifter's feet */}
+      <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2 text-xs text-slate-300">
+        <button
+          onClick={togglePlay}
+          aria-label={playing ? "Pause" : "Play"}
+          className="rounded-md bg-emerald-500 p-1.5 text-slate-950 hover:bg-emerald-400"
+        >
+          {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+        </button>
+        <input
+          type="range"
+          aria-label="Position in video"
+          min={0}
+          max={duration || 1}
+          step={0.01}
+          value={Math.min(time, duration || 1)}
+          onChange={(e) => {
+            if (videoRef.current) videoRef.current.currentTime = Number(e.target.value);
+          }}
+          className="min-w-0 flex-1 accent-emerald-500"
+        />
+        <span className="shrink-0 tabular-nums">
+          {time.toFixed(1)} / {duration.toFixed(1)}s
+        </span>
+        <button
+          onClick={toggleSlow}
+          aria-pressed={slow}
+          className={`shrink-0 rounded-md px-2 py-1 font-medium ${
+            slow ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 hover:text-white"
+          }`}
+        >
+          Slow
+        </button>
       </div>
 
       {/* Layer toggles + Observed vs Estimated legend */}
@@ -240,13 +314,14 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
           </span>
           {[
             { label: "Skeleton", active: showSkeleton, set: setShowSkeleton },
-            { label: "Bar Path", active: showBarPath, set: setShowBarPath },
-            { label: "Depth Plane", active: showDepthPlane, set: setShowDepthPlane },
-            { label: "Midfoot Plumb", active: showMidfootPlumb, set: setShowMidfootPlumb },
+            { label: "Bar path", active: showBarPath, set: setShowBarPath },
+            { label: "Depth line", active: showDepthPlane, set: setShowDepthPlane },
+            { label: "Midfoot line", active: showMidfootPlumb, set: setShowMidfootPlumb },
           ].map((btn) => (
             <button
               key={btn.label}
               onClick={() => btn.set(!btn.active)}
+              aria-pressed={btn.active}
               className={`rounded-md px-2.5 py-1 font-medium transition ${
                 btn.active
                   ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
@@ -260,16 +335,16 @@ export const VideoOverlay: React.FC<VideoOverlayProps> = ({
         <div className="flex flex-wrap items-center gap-3 text-slate-400">
           <span className="flex items-center gap-1">
             <Eye className="h-3 w-3" />
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-100" /> Observed
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-100" /> Measured joint
           </span>
           <span className="flex items-center gap-1">
-            <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-emerald-400" /> Est. Proxy
+            <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-emerald-400" /> Estimated knee/hip level
           </span>
           <span className="flex items-center gap-1">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400" /> Tracked Bar
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400" /> Bar (plate center)
           </span>
           <span className="flex items-center gap-1">
-            <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-pink-400" /> Bar Proxy
+            <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-pink-400" /> Hidden, estimated
           </span>
         </div>
       </div>

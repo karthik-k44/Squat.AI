@@ -1,15 +1,12 @@
 import React, { useRef, useState } from "react";
 import { Upload, Video, AlertCircle, CheckCircle2, Info } from "lucide-react";
+import type { UploadLimits } from "../types";
 
 interface UploadPanelProps {
   uploading: boolean;
   uploadProgress: number;
   error: string | null;
-  limits: {
-    max_video_mb: number;
-    max_video_seconds: number;
-    supported_formats: string[];
-  };
+  limits: UploadLimits;
   onFileSelected: (file: File) => void;
 }
 
@@ -24,7 +21,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
   const [dragging, setDragging] = useState(false);
 
   const handleFiles = (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (uploading || !files || files.length === 0) return;
     onFileSelected(files[0]);
   };
 
@@ -35,9 +32,9 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           Side-View Barbell Squat Analysis
         </h1>
         <p className="mx-auto max-w-2xl text-sm text-slate-400 sm:text-base">
-          Upload a side-view squat video to track visible landmarks and bar path, segment repetitions,
-          and get structured feedback grounded strictly in the supplied{" "}
-          <span className="text-slate-200 font-medium">Starting Strength</span> reference document.
+          Upload a squat filmed from the side. You get your joints and bar path drawn on the video, and
+          feedback on every rep checked against the{" "}
+          <span className="font-medium text-slate-200">Starting Strength</span> squat chapter.
         </p>
       </div>
 
@@ -54,6 +51,14 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           handleFiles(e.dataTransfer.files);
         }}
         onClick={() => !uploading && inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (!uploading) inputRef.current?.click();
+          }
+        }}
+        role="button"
+        tabIndex={0}
         className={`cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition ${
           dragging
             ? "border-emerald-400 bg-emerald-500/10"
@@ -65,7 +70,11 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           type="file"
           accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,.mp4,.mov,.webm,.avi,.m4v"
           className="hidden"
-          onChange={(e) => handleFiles(e.target.files)}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = ""; // lets the same file be chosen again after an error
+          }}
         />
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
           {uploading ? <Video className="h-7 w-7 animate-pulse" /> : <Upload className="h-7 w-7" />}
@@ -115,12 +124,12 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
         <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
             <Info className="h-4 w-4 text-sky-400" />
-            Side-View Limitations
+            What a side view cannot show
           </h3>
           <ul className="mt-3 space-y-2 text-xs leading-relaxed text-slate-300">
-            <li>• <strong className="text-white">Cannot assess:</strong> stance width, toe-out (~30°), knees shoved out / valgus, grip width, wrist alignment, load (%1RM), or breath hold.</li>
-            <li>• Pose models output joint centers rather than exact shorts-crease apex &amp; patella top — depth near parallel carries uncertainty.</li>
-            <li>• Unassessable criteria are explicitly labeled <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">Cannot Assess</span> rather than guessed.</li>
+            <li>• Stance width, toe angle, knees pushed out, grip, wrists and breathing need another camera angle.</li>
+            <li>• Joints are located by software, so squats very close to parallel are not called either way.</li>
+            <li>• Anything we cannot judge fairly is marked <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">Cannot assess</span>, with the reason.</li>
           </ul>
         </div>
       </div>
