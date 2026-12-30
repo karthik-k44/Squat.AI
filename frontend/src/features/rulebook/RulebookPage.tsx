@@ -1,8 +1,25 @@
 import React, { useEffect, useState } from "react";
 import { RefreshCw, FileCode2 } from "lucide-react";
-import type { SkillDoc } from "../types";
+import { getSkill, getSkillRaw } from "./services/rulebookApi";
+import type { SkillDoc, SkillRule } from "./types";
 
-export const SkillViewer: React.FC = () => {
+function describeCheck(ev: NonNullable<SkillRule["evaluation"]>): string {
+  if (ev.mode === "not_measurable") return ev.reason ?? "Not measured.";
+  if (ev.mode === "agent") return "The AI coach judges this from the text; there is no measured limit.";
+  const gap = ev.unit && !/^[°\s]/.test(ev.unit) ? " " : "";
+  const show = (n: number) => `${n}${gap}${ev.unit ?? ""}`;
+  const limits = [
+    ev.pass_min != null ? `at least ${show(ev.pass_min)}` : "",
+    ev.pass_max != null ? `at most ${show(ev.pass_max)}` : "",
+  ].filter(Boolean);
+  const origin =
+    ev.threshold_origin === "document"
+      ? "This limit comes from the document."
+      : "This limit is the app's setting, not a number from the document.";
+  return `${ev.label ?? "Value"}: ${limits.join(" and ")}. ${origin}`;
+}
+
+export const RulebookPage: React.FC = () => {
   const [skill, setSkill] = useState<SkillDoc | null>(null);
   const [raw, setRaw] = useState<string>("");
   const [showRaw, setShowRaw] = useState(false);
@@ -13,10 +30,9 @@ export const SkillViewer: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [sRes, rRes] = await Promise.all([fetch("/api/skill"), fetch("/api/skill/raw")]);
-      if (!sRes.ok) throw new Error("Failed to load skill metadata");
-      setSkill(await sRes.json());
-      if (rRes.ok) setRaw(await rRes.text());
+      const [doc, text] = await Promise.all([getSkill(), getSkillRaw()]);
+      setSkill(doc);
+      setRaw(text);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load skill file");
     } finally {
@@ -45,7 +61,7 @@ export const SkillViewer: React.FC = () => {
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
         <div className="space-y-1">
           <p className="text-xs font-medium uppercase tracking-wider text-emerald-400">
-            Live Document-Derived Skill (skills/squat_standards.yaml)
+            The rulebook (skills/squat_standards.yaml)
           </p>
           <h2 className="text-xl font-bold text-white">{skill.title}</h2>
           <p className="text-xs text-slate-400">
@@ -102,15 +118,17 @@ export const SkillViewer: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  <strong className="text-slate-300">{c.source_section}</strong> · {c.source_pages}
+                  <strong className="text-slate-300">{c.source_section}</strong>
+                  {c.source_pages ? ` · ${c.source_pages}` : ""}
+                  <span className="block italic">“{c.source_quote}”</span>
                 </p>
                 <p className="text-xs leading-relaxed text-slate-300">{c.document_standard}</p>
                 <p className="text-[11px] text-slate-400">
                   <strong className="text-slate-300">Side-view note:</strong> {c.side_view_notes}
                 </p>
-                {!c.has_numeric_threshold && (
-                  <p className="text-[11px] text-amber-300/80">
-                    No fixed numeric threshold in reference doc ({c.threshold_type}).
+                {c.evaluation && (
+                  <p className="text-[11px] text-slate-400">
+                    <strong className="text-slate-300">How it is checked:</strong> {describeCheck(c.evaluation)}
                   </p>
                 )}
               </div>

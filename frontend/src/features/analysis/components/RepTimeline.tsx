@@ -18,7 +18,7 @@ export const RepTimeline: React.FC<RepTimelineProps> = ({
   if (reps.length === 0) {
     return (
       <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 text-xs text-slate-400">
-        No complete repetitions segmented. Ensure the video shows a descent and ascent from a side view.
+        No complete reps were found. The video needs at least one full squat, down and back up, filmed from the side.
       </div>
     );
   }

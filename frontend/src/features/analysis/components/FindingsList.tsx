@@ -46,7 +46,7 @@ export const FindingsList: React.FC<FindingsListProps> = ({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-white">
-          Structured Findings ({filtered.length})
+          Rep-by-rep findings ({filtered.length})
         </h3>
         <div className="flex flex-wrap gap-1.5 text-xs">
           {(["all", "does_not_meet_standard", "meets_standard", "cannot_assess"] as const).map(
@@ -96,7 +96,7 @@ export const FindingsList: React.FC<FindingsListProps> = ({
                         className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 hover:bg-slate-700"
                       >
                         <Clock className="h-3 w-3" /> {f.timestamp_sec.toFixed(2)}s
-                        {f.frame_idx !== undefined ? ` (f${f.frame_idx})` : ""}
+                        {` · frame ${f.frame_idx}`}
                       </button>
                     </div>
                     <h4 className="mt-1 text-sm font-semibold text-white">{f.rule_name}</h4>
@@ -114,18 +114,20 @@ export const FindingsList: React.FC<FindingsListProps> = ({
                   <span>
                     <strong className="text-slate-300">{f.source_section}</strong>
                     {f.source_pages ? ` · ${f.source_pages}` : ""}
+                    <span className="block italic">“{f.source_quote}”</span>
                   </span>
                 </div>
 
                 {f.measurement && (
-                  <div className="rounded-lg bg-slate-950/70 px-3 py-1.5 font-mono text-[11px] text-slate-300">
-                    Evidence: {f.measurement}
+                  <div className="rounded-lg bg-slate-950/70 px-3 py-1.5 text-[11px] text-slate-300">
+                    {f.measurement}
+                    {f.decided_by === "agent" ? " (judged by the AI coach)" : ""}
                   </div>
                 )}
 
                 <p className="text-xs leading-relaxed text-slate-200">{f.explanation}</p>
 
-                {f.actionable_feedback && (
+                {f.actionable_feedback && f.status !== "cannot_assess" && (
                   <p className="rounded-lg border border-emerald-500/20 bg-emerald-950/20 px-3 py-2 text-xs text-emerald-200/90">
                     <strong className="text-emerald-300">Cue:</strong> {f.actionable_feedback}
                   </p>
