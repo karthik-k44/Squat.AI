@@ -36,6 +36,7 @@ export interface RepData {
   bottom_time: number;
   end_time: number;
   bottom_frame: number;
+  side_view: boolean;
   metrics: Record<string, number | null>;
   warnings: string[];
 }
@@ -89,7 +90,6 @@ export interface AnalysisResult {
   framing_stats: {
     detection_rate: number;
     feet_out_of_frame_ratio: number;
-    likely_non_side_view: boolean;
   };
   bar_summary: {
     mode: string;

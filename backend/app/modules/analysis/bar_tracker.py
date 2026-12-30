@@ -12,12 +12,14 @@ from typing import Any
 import cv2
 import numpy as np
 
+from app.modules.analysis.pose_tracker import is_side_view
+
 # Engineering settings (not document rules). Sizes are fractions of the lifter's visible height.
 MIN_PLATE_RADIUS = 0.095
 MAX_PLATE_RADIUS = 0.24
 MAX_SHOULDER_DISTANCE = 0.40
 MIN_EDGE_SUPPORT = 0.38
-MIN_PATH_SUPPORT = 0.70  # test clips: real plates 0.83-0.89, false circles 0.45-0.58
+MIN_PATH_SUPPORT = 0.70  # side-view test clips: real plates 0.83-0.89, false circles 0.45-0.58
 MIN_TRACK_COVERAGE = 0.50
 MAX_GAP_FRAMES = 6
 TEMPLATE_THRESHOLD = 0.60
@@ -220,7 +222,8 @@ def track_barbell(
     total = len(grays)
     path: dict[int, tuple[float, float, float, float]] = {}
     mode = "not_found"
-    if total:
+    side_view = is_side_view(pose_frames)
+    if side_view:  # a plate only looks round from the side; from the front, the body can pass for one
         h, w = grays[0].shape
         body = _body_reference(pose_frames, w, h)
         if body is not None:
@@ -269,7 +272,9 @@ def track_barbell(
             p["y"] = round(float(np.mean([q[1] for q in near])), 5)
 
     warning = None
-    if mode == "not_found":
+    if not side_view:
+        warning = "The bar is only tracked when the camera is side-on."
+    elif mode == "not_found":
         warning = (
             "The point you clicked could not be followed through the video, so bar path is not assessed."
             if user_seed
@@ -283,7 +288,25 @@ def track_barbell(
     return points, {
         "mode": mode,
         "bar_found": mode != "not_found",
+        "total_frames": total,
         "tracked_frames": len(path),
         "tracked_ratio": round(len(path) / max(1, total), 3),
+        "warning": warning,
+    }
+
+
+def combine_summaries(summaries: list[dict[str, Any]]) -> dict[str, Any]:
+    """One tracking summary for a video made of several shots."""
+    best = max(summaries, key=lambda s: s["tracked_frames"])
+    tracked = sum(s["tracked_frames"] for s in summaries)
+    total = sum(s["total_frames"] for s in summaries)
+    warning = best["warning"]
+    if best["bar_found"] and not all(s["bar_found"] for s in summaries):
+        warning = "The bar was not found in every shot of this video, so bar path is missing for some reps."
+    return {
+        **best,
+        "total_frames": total,
+        "tracked_frames": tracked,
+        "tracked_ratio": round(tracked / max(1, total), 3),
         "warning": warning,
     }

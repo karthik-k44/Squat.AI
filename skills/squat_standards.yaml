@@ -11,7 +11,7 @@
 #   measured        `metric` is compared with pass_min / pass_max. A value within `margin` of a limit
 #                   (or within the error reported by `margin_metric`) is "cannot assess".
 #   agent           no measurable limit exists; the AI agent judges from the text and the evidence.
-#   not_measurable  always "cannot assess", with `reason` shown to the user.
+#   not_measurable  never judged; listed once in the results, with `reason` shown to the user.
 # evaluation.threshold_origin
 #   document        the limit is stated in the reference document
 #   app_setting     the document gives no number; the limit is this app's choice and is shown as such

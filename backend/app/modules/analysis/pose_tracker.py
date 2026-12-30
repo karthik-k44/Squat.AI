@@ -28,9 +28,8 @@ POSE_MODEL_URL = (
 )
 
 
-# Shoulder spread / torso length. About 0 side-on, about 0.7 facing the camera (app setting).
+# Shoulder spread / torso length. Test clips: side-on 0.0-0.3, facing the camera 0.6-0.75 (app setting).
 MAX_SIDE_VIEW_SHOULDER_SPREAD = 0.40
-
 
 # MediaPipe Pose landmark indices (same 33-point topology in Tasks & legacy Solutions)
 MP_IDX = {
@@ -168,7 +167,7 @@ def _extract_with_tasks_api(
     frames: Iterable[tuple[int, float, np.ndarray]],
     min_detection_confidence: float,
     min_tracking_confidence: float,
-) -> tuple[list[dict[str, Any]], int]:
+) -> list[dict[str, Any]]:
     model_path = _ensure_pose_model()
     options = mp_vision.PoseLandmarkerOptions(
         base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
@@ -180,7 +179,6 @@ def _extract_with_tasks_api(
     )
 
     raw_frames: list[dict[str, Any]] = []
-    detected_count = 0
     last_ts_ms = -1
 
     with mp_vision.PoseLandmarker.create_from_options(options) as landmarker:
@@ -202,7 +200,6 @@ def _extract_with_tasks_api(
                 )
                 continue
 
-            detected_count += 1
             lms = result.pose_landmarks[0]
             named = {name: _pt(lms[idx], "observed_pose") for name, idx in MP_IDX.items()}
             raw_frames.append(
@@ -214,7 +211,7 @@ def _extract_with_tasks_api(
                 }
             )
 
-    return raw_frames, detected_count
+    return raw_frames
 
 
 def _extract_with_legacy_solutions(
@@ -222,10 +219,9 @@ def _extract_with_legacy_solutions(
     model_complexity: int,
     min_detection_confidence: float,
     min_tracking_confidence: float,
-) -> tuple[list[dict[str, Any]], int]:
+) -> list[dict[str, Any]]:
     mp_pose = mp.solutions.pose
     raw_frames: list[dict[str, Any]] = []
-    detected_count = 0
 
     with mp_pose.Pose(
         static_image_mode=False,
@@ -249,7 +245,6 @@ def _extract_with_legacy_solutions(
                 )
                 continue
 
-            detected_count += 1
             lms = result.pose_landmarks.landmark
             named = {name: _pt(lms[idx], "observed_pose") for name, idx in MP_IDX.items()}
             raw_frames.append(
@@ -261,103 +256,85 @@ def _extract_with_legacy_solutions(
                 }
             )
 
-    return raw_frames, detected_count
+    return raw_frames
 
 
-def extract_pose_sequence(
+def detect_landmarks(
     frames: Iterable[tuple[int, float, np.ndarray]],
-    aspect_ratio: float,
     model_complexity: int = 1,
     min_detection_confidence: float = 0.5,
     min_tracking_confidence: float = 0.5,
-) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """
-    Run MediaPipe Pose over decoded video frames.
+    Run MediaPipe Pose over decoded video frames and return every landmark it finds.
     Supports both MediaPipe Tasks API (0.10.20+ / 1.x) and legacy mp.solutions.pose.
-    Returns (facing_side, pose_frames, framing_stats).
     """
     if has_tasks_api():
-        raw_frames, detected_count = _extract_with_tasks_api(
-            frames, min_detection_confidence, min_tracking_confidence
-        )
-    elif has_legacy_solutions_api():
-        raw_frames, detected_count = _extract_with_legacy_solutions(
+        return _extract_with_tasks_api(frames, min_detection_confidence, min_tracking_confidence)
+    if has_legacy_solutions_api():
+        return _extract_with_legacy_solutions(
             frames, model_complexity, min_detection_confidence, min_tracking_confidence
         )
-    else:
-        raise PoseDependencyError(
-            "MediaPipe Pose is not installed in this Python environment. "
-            "Run `pip install -r backend/requirements.txt` inside your virtual environment."
-        )
+    raise PoseDependencyError(
+        "MediaPipe Pose is not installed in this Python environment. "
+        "Run `pip install -r backend/requirements.txt` inside your virtual environment."
+    )
 
+
+def build_pose_frames(
+    raw_frames: list[dict[str, Any]], aspect_ratio: float
+) -> tuple[str, list[dict[str, Any]]]:
+    """
+    Keep the camera-facing side of one continuous shot and add the estimated points.
+    Returns (facing_side, pose_frames).
+    """
     facing_side = _choose_facing_side(raw_frames)
-    opposite = "right" if facing_side == "left" else "left"
-
     pose_frames: list[dict[str, Any]] = []
-    shoulder_width_ratios: list[float] = []
-    feet_out_of_frame_frames = 0
-    head_out_of_frame_frames = 0
-
-    for fr in raw_frames:
-        all_lms = fr.pop("all_landmarks")
+    for raw in raw_frames:
+        frame: dict[str, Any] = {
+            "frame_idx": raw["frame_idx"],
+            "timestamp": raw["timestamp"],
+            "landmarks": None,
+            "proxies": None,
+            "shoulder_spread": None,
+        }
+        pose_frames.append(frame)
+        all_lms = raw["all_landmarks"]
         if not all_lms:
-            fr["landmarks"] = None
-            fr["proxies"] = None
-            fr["in_frame"] = False
-            pose_frames.append(fr)
             continue
 
-        side_pts = {
-            "nose": all_lms["nose"],
-            "ear": all_lms[f"{facing_side}_ear"],
-            "shoulder": all_lms[f"{facing_side}_shoulder"],
-            "elbow": all_lms[f"{facing_side}_elbow"],
-            "wrist": all_lms[f"{facing_side}_wrist"],
-            "hip": all_lms[f"{facing_side}_hip"],
-            "knee": all_lms[f"{facing_side}_knee"],
-            "ankle": all_lms[f"{facing_side}_ankle"],
-            "heel": all_lms[f"{facing_side}_heel"],
-            "foot_index": all_lms[f"{facing_side}_foot_index"],
-        }
+        side_pts = {"nose": all_lms["nose"]}
+        for name in ("ear", "shoulder", "elbow", "wrist", "hip", "knee", "ankle", "heel", "foot_index"):
+            side_pts[name] = all_lms[f"{facing_side}_{name}"]
+        frame["landmarks"] = side_pts
+        frame["proxies"] = _derive_proxies(side_pts, aspect_ratio)
 
-        sh_l = all_lms["left_shoulder"]
-        sh_r = all_lms["right_shoulder"]
-        sh_spread = abs(sh_l["x"] - sh_r["x"]) * aspect_ratio
-        torso_len = float(
-            np.hypot(
-                (all_lms[f"{facing_side}_shoulder"]["x"] - all_lms[f"{facing_side}_hip"]["x"])
-                * aspect_ratio,
-                all_lms[f"{facing_side}_shoulder"]["y"] - all_lms[f"{facing_side}_hip"]["y"],
-            )
-        )
-        if torso_len > 0.05:
-            shoulder_width_ratios.append(sh_spread / torso_len)
+        shoulder, hip = side_pts["shoulder"], side_pts["hip"]
+        torso = float(np.hypot((shoulder["x"] - hip["x"]) * aspect_ratio, shoulder["y"] - hip["y"]))
+        if torso > 0.05:
+            gap = abs(all_lms["left_shoulder"]["x"] - all_lms["right_shoulder"]["x"]) * aspect_ratio
+            frame["shoulder_spread"] = gap / torso
+    return facing_side, pose_frames
 
-        heel_y = side_pts["heel"]["y"]
-        toe_y = side_pts["foot_index"]["y"]
-        if heel_y > 0.99 or toe_y > 0.99 or side_pts["ankle"]["visibility"] < 0.35:
-            feet_out_of_frame_frames += 1
 
-        if side_pts["nose"]["y"] < 0.01 or side_pts["shoulder"]["y"] < 0.01:
-            head_out_of_frame_frames += 1
+def is_side_view(pose_frames: list[dict[str, Any]]) -> bool:
+    """From the side the shoulders nearly overlap; from the front they are far apart."""
+    spreads = [f["shoulder_spread"] for f in pose_frames if f["shoulder_spread"] is not None]
+    return not spreads or float(np.median(spreads)) <= MAX_SIDE_VIEW_SHOULDER_SPREAD
 
-        proxies = _derive_proxies(side_pts, aspect_ratio)
-        fr["landmarks"] = side_pts
-        fr["proxies"] = proxies
-        fr["far_side_hip_vis"] = all_lms[f"{opposite}_hip"]["visibility"]
-        fr["in_frame"] = True
-        pose_frames.append(fr)
 
-    total = max(1, len(raw_frames))
-    mean_sh_ratio = float(np.mean(shoulder_width_ratios)) if shoulder_width_ratios else 0.0
-    framing_stats = {
-        "total_frames": len(raw_frames),
-        "detected_frames": detected_count,
-        "detection_rate": round(detected_count / total, 3),
-        "facing_side": facing_side,
-        "feet_out_of_frame_ratio": round(feet_out_of_frame_frames / total, 3),
-        "head_out_of_frame_ratio": round(head_out_of_frame_frames / total, 3),
-        "mean_shoulder_spread_to_torso_ratio": round(mean_sh_ratio, 3),
-        "likely_non_side_view": mean_sh_ratio > MAX_SIDE_VIEW_SHOULDER_SPREAD,
+def framing_stats(pose_frames: list[dict[str, Any]]) -> dict[str, Any]:
+    """How much of the video shows the lifter, and how often the feet or head are cut off."""
+    seen = [f["landmarks"] for f in pose_frames if f["landmarks"]]
+    feet_out = sum(
+        p["heel"]["y"] > 0.99 or p["foot_index"]["y"] > 0.99 or p["ankle"]["visibility"] < 0.35 for p in seen
+    )
+    head_out = sum(p["nose"]["y"] < 0.01 or p["shoulder"]["y"] < 0.01 for p in seen)
+    total = max(1, len(pose_frames))
+    return {
+        "total_frames": len(pose_frames),
+        "detected_frames": len(seen),
+        "detection_rate": round(len(seen) / total, 3),
+        "feet_out_of_frame_ratio": round(feet_out / total, 3),
+        "head_out_of_frame_ratio": round(head_out / total, 3),
     }
-    return facing_side, pose_frames, framing_stats
