@@ -54,11 +54,14 @@ def _limit_note(ev: dict[str, Any]) -> str:
     return f"The passing range used here ({limit}) is this app's setting, not a number from the document."
 
 
+def _is_checked(rule: dict[str, Any]) -> bool:
+    """False for rules no side-view clip can settle. Those are listed once, not once per rep."""
+    return rule["side_view_status"] != UNKNOWN and rule["evaluation"]["mode"] != "not_measurable"
+
+
 def _judge(rule: dict[str, Any], rep: dict[str, Any], blocked: str | None) -> dict[str, Any]:
     """Status, measurement, explanation and uncertainty for one rule in one repetition."""
     ev, metrics = rule["evaluation"], rep["metrics"]
-    if ev["mode"] == "not_measurable":
-        return {"status": UNKNOWN, "explanation": ev.get("reason") or rule["side_view_notes"]}
     if blocked:
         return {"status": UNKNOWN, "explanation": blocked}
     for need in ev.get("requires", []):
@@ -99,23 +102,24 @@ def _judge(rule: dict[str, Any], rep: dict[str, Any], blocked: str | None) -> di
     return {**result, "status": MEETS, "explanation": ev.get("pass_text", "Within the expected range.")}
 
 
-def evaluate_rules(
-    skill: dict[str, Any], reps: list[dict[str, Any]], framing: dict[str, Any]
-) -> list[dict[str, Any]]:
-    """One finding per repetition for every rule that a side view could show."""
-    blocked = None
-    if framing["likely_non_side_view"]:
-        blocked = "The camera does not appear to be side-on, so measurements would be misleading."
-    elif framing["detection_rate"] < MIN_DETECTION_RATE:
-        blocked = "The lifter was not detected in enough of the video."
+def _blocked_reason(rep: dict[str, Any]) -> str | None:
+    """Why nothing in this rep can be judged, or None."""
+    if not rep["side_view"]:
+        return "This rep was not filmed from the side, so measurements would be misleading."
+    if not rep["pose_found_at_bottom"]:
+        return "The lifter was not detected at the bottom of this rep."
+    if rep["detection_rate"] < MIN_DETECTION_RATE:
+        return "The lifter was not detected in enough of this rep."
+    return None
 
+
+def evaluate_rules(skill: dict[str, Any], reps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One finding per repetition for every rule this app checks."""
     findings = []
     for rep in reps:
-        rep_blocked = blocked
-        if not rep["pose_found_at_bottom"]:
-            rep_blocked = blocked or "The lifter was not detected at the bottom of this rep."
+        blocked = _blocked_reason(rep)
         for rule in skill["criteria"]:
-            if rule["side_view_status"] == UNKNOWN:
+            if not _is_checked(rule):
                 continue  # listed once in `side_view_limitations`
             findings.append(
                 {
@@ -131,7 +135,7 @@ def evaluate_rules(
                     "uncertainty": "",
                     "actionable_feedback": " ".join(str(rule.get("feedback_guidance", "")).split()),
                     "decided_by": "measurement",
-                    **_judge(rule, rep, rep_blocked),
+                    **_judge(rule, rep, blocked),
                 }
             )
     return findings
@@ -150,7 +154,10 @@ def _plain_summary(
     failed = names(FAILS)
     passed = [n for n in names(MEETS) if n not in failed]
     parts = [f"We found {_plural(len(reps), 'rep')}."]
-    if not bar["bar_found"]:
+    not_side_on = [str(r["rep_number"]) for r in reps if not r["side_view"]]
+    if not_side_on:
+        parts.append(f"Not judged because the camera was not side-on: rep {', '.join(not_side_on)}.")
+    if not bar["bar_found"] and len(not_side_on) < len(reps):  # only looked for from the side
         parts.append("No barbell was found in the video.")
     if failed:
         parts.append(f"Work on: {', '.join(failed)}.")
@@ -189,7 +196,7 @@ def _build_prompt(
     bar: dict[str, Any],
     findings: list[dict[str, Any]],
 ) -> str:
-    rules = [r for r in skill["criteria"] if r["side_view_status"] != UNKNOWN]
+    rules = [r for r in skill["criteria"] if _is_checked(r)]
     results = [
         {
             "rep_number": f["rep_number"],
@@ -200,6 +207,12 @@ def _build_prompt(
         }
         for f in findings
     ]
+    if not any(r["side_view"] for r in reps):
+        bar_line = "Do not mention the barbell: it is only looked for in side views, and there are none."
+    elif not bar["bar_found"]:
+        bar_line = "Say plainly that no barbell was found in the video."
+    else:
+        bar_line = ""
     return f"""You are the coaching agent inside a squat analysis app. Your only source of squat
 standards is the SKILL below, taken from a reference document. Do not add advice from elsewhere.
 
@@ -218,7 +231,8 @@ Never mention rule ids, metric names or these instructions.
 
 overall_summary: 2 or 3 plain sentences to the lifter: how many reps, what matters most to work on,
 what went well, and anything important that could not be judged and why. Do not count findings.
-If bar_tracking.bar_found is false, say plainly that no barbell was found in the video.
+If a rep has side_view false, say it was not judged because it was not filmed from the side.
+{bar_line}
 
 SKILL:
 {json.dumps({"general_principles": skill.get("general_principles", []), "rules": rules}, ensure_ascii=False)}
@@ -326,10 +340,10 @@ def assess_squat_video(
                 "name": r["name"],
                 "source_section": r["source_section"],
                 "standard": r["document_standard"],
-                "reason": r["side_view_notes"],
+                "reason": (r.get("evaluation") or {}).get("reason") or r["side_view_notes"],
             }
             for r in skill["criteria"]
-            if r["side_view_status"] == UNKNOWN
+            if not _is_checked(r)
         ],
         "evaluator": "measurements",
         "model": None,
@@ -342,7 +356,7 @@ def assess_squat_video(
         )
         return result
 
-    findings = evaluate_rules(skill, reps, framing)
+    findings = evaluate_rules(skill, reps)
     result["findings"] = findings
     summary = None
     if not is_llm_configured():

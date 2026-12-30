@@ -17,6 +17,10 @@ from app.common.errors import VideoValidationError
 
 ANALYSIS_LONG_SIDE = 960  # frames are shrunk to this before analysis
 PLAYBACK_LONG_SIDE = 1280
+# A cut changes the picture a lot (mean grey level change, 0-255) and far more than the frames around
+# it. Test clips: cuts 22-38 and 19+ times their surroundings; a fast camera swing 35 but only 2 times.
+CUT_THRESHOLD = 15.0
+CUT_CONTRAST = 4.0
 SUPPORTED_EXTENSIONS = {".mp4", ".mov", ".webm", ".avi", ".m4v"}
 
 
@@ -194,3 +198,21 @@ def iter_frames(
             yield idx, round(ts, 4), frame
     finally:
         cap.release()
+
+
+def split_shots(grays: list[np.ndarray]) -> list[tuple[int, int]]:
+    """
+    Split an edited video at its cuts, as (start, end) frame ranges covering every frame. Each frame
+    of a cross-fade becomes its own tiny shot, which is too short to contain a rep.
+    """
+    small = [cv2.resize(g, (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32) for g in grays]
+    change = np.array([0.0, *(np.abs(b - a).mean() for a, b in zip(small, small[1:]))])
+
+    def is_cut(i: int) -> bool:
+        around = np.concatenate([change[max(1, i - 10) : max(1, i - 3)], change[i + 4 : i + 11]])
+        usual = float(np.median(around)) if len(around) else 0.0
+        return change[i] > max(CUT_THRESHOLD, CUT_CONTRAST * usual)
+
+    cuts = [i for i in range(1, len(small)) if is_cut(i)]
+    edges = [0, *cuts, len(grays)]
+    return list(zip(edges, edges[1:]))

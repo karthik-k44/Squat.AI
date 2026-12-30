@@ -11,8 +11,13 @@ from typing import Any
 
 import numpy as np
 
+from app.modules.analysis.pose_tracker import is_side_view
+
 LANDMARKS = ("nose", "ear", "shoulder", "elbow", "wrist", "hip", "knee", "ankle", "heel", "foot_index")
 MIN_SQUAT_TRAVEL = 0.20  # hip travel / leg length below which there is no squat (app setting)
+# Hip-to-ankle height / torso length when upright. Test clips: 1.4-1.7 standing, 0.5 at most sitting
+# at a table, where the pose model guesses the legs (app setting).
+MIN_STANDING_HEIGHT = 0.9
 EARLY_ASCENT_SEC = 0.35
 MIN_ANGLE_ERROR_DEG = 5.0
 
@@ -98,6 +103,13 @@ class _Motion:
     def hidden(self, i: int, name: str) -> bool:
         lms = self.frames[i].get("landmarks")
         return not lms or lms[name]["source"] == "estimated_hidden"
+
+    def stands_up(self, begin: int, end: int) -> bool:
+        """True if the lifter is upright at some point, which rules out someone who is just sitting."""
+        span = slice(begin, end + 1)
+        legs = self.pt["ankle"][span, 1] - self.pt["hip"][span, 1]
+        torso = np.linalg.norm(self.pt["shoulder"][span] - self.pt["hip"][span], axis=1)
+        return float(legs.max()) >= MIN_STANDING_HEIGHT * float(np.median(torso))
 
     def back_angle(self, i: int) -> tuple[float, float]:
         """
@@ -210,13 +222,17 @@ def _rep_metrics(m: _Motion, begin: int, bottom: int, end: int) -> dict[str, Any
 def analyze_kinematics(
     pose_frames: list[dict[str, Any]], bar_points: list[dict[str, Any]], aspect_ratio: float
 ) -> list[dict[str, Any]]:
-    """Find repetitions and measure each one. Returns [] when no complete squat is visible."""
+    """Find and measure the repetitions in one shot. Returns [] when no complete squat is visible."""
     if sum(1 for f in pose_frames if f.get("landmarks")) < 8:
         return []
     motion = _Motion(pose_frames, bar_points, aspect_ratio)
     reps = []
     for begin, bottom, end in segment_reps(motion.hip_drop, motion.fps, motion.leg_len):
+        if not motion.stands_up(begin, end):
+            continue
         start_f, bottom_f, end_f = (pose_frames[i] for i in (begin, bottom, end))
+        rep_frames = pose_frames[begin : end + 1]
+        seen = sum(1 for f in rep_frames if f["landmarks"])
         warnings = []
         if motion.hidden(bottom, "shoulder"):
             warnings.append("The plate covers the shoulder at the bottom, so back angle is an estimate.")
@@ -230,6 +246,8 @@ def analyze_kinematics(
                 "end_time": end_f["timestamp"],
                 "bottom_frame": bottom_f["frame_idx"],
                 "pose_found_at_bottom": bool(bottom_f.get("landmarks")),
+                "side_view": is_side_view(rep_frames),
+                "detection_rate": round(seen / len(rep_frames), 3),
                 "metrics": _rep_metrics(motion, begin, bottom, end),
                 "warnings": warnings,
             }

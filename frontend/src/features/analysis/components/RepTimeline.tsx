@@ -15,14 +15,6 @@ export const RepTimeline: React.FC<RepTimelineProps> = ({
   onSelectRep,
   onSeek,
 }) => {
-  if (reps.length === 0) {
-    return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 text-xs text-slate-400">
-        No complete reps were found. The video needs at least one full squat, down and back up, filmed from the side.
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">

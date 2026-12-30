@@ -8,10 +8,10 @@ import cv2
 import numpy as np
 
 from app.common.errors import VideoValidationError
-from app.modules.analysis.bar_tracker import track_barbell
+from app.modules.analysis.bar_tracker import combine_summaries, track_barbell
 from app.modules.analysis.kinematics import analyze_kinematics, mark_hidden_landmarks
-from app.modules.analysis.pose_tracker import extract_pose_sequence
-from app.modules.analysis.video import iter_frames, make_playable
+from app.modules.analysis.pose_tracker import build_pose_frames, detect_landmarks, framing_stats
+from app.modules.analysis.video import iter_frames, make_playable, split_shots
 from app.modules.assessment.agent import assess_squat_video
 from app.modules.skill.loader import load_skill
 
@@ -51,16 +51,36 @@ def analyze_video(
                 report(15 + int(45 * min(1.0, len(grays) / expected)), joints_stage)
             yield idx, ts, bgr
 
-    facing_side, pose_frames, framing = extract_pose_sequence(frames(), aspect)
+    raw_poses = detect_landmarks(frames())
     if len(timeline) < 10:
         raise VideoValidationError("Too few readable frames were found in this video.")
 
-    report(62, "Tracking the barbell...")
-    bar_points, bar_summary = track_barbell(grays, timeline, pose_frames, bar_seed)
-    mark_hidden_landmarks(pose_frames, bar_points, aspect)
+    # An edited video can change camera angle, so each shot is measured on its own.
+    report(62, "Tracking the barbell and measuring each rep...")
+    pose_frames: list[dict[str, Any]] = []
+    bar_points: list[dict[str, Any]] = []
+    reps: list[dict[str, Any]] = []
+    shots: list[dict[str, Any]] = []
+    for start, end in split_shots(grays):
+        side, shot_poses = build_pose_frames(raw_poses[start:end], aspect)
+        seed = bar_seed if start == 0 else None  # the user clicks on the first frame
+        shot_bar, summary = track_barbell(grays[start:end], timeline[start:end], shot_poses, seed)
+        mark_hidden_landmarks(shot_poses, shot_bar, aspect)
+        shot_reps = analyze_kinematics(shot_poses, shot_bar, aspect)
+        for rep in shot_reps:
+            reps.append({**rep, "rep_number": len(reps) + 1})
+        shots.append({"side": side, "bar": summary, "frames": end - start, "reps": shot_reps})
+        pose_frames += shot_poses
+        bar_points += shot_bar
 
-    report(80, "Measuring each rep...")
-    reps = analyze_kinematics(pose_frames, bar_points, aspect)
+    used = (
+        [s for s in shots if any(r["side_view"] for r in s["reps"])]
+        or [s for s in shots if s["reps"]]
+        or shots
+    )
+    facing_side = max(used, key=lambda s: s["frames"])["side"]
+    bar_summary = combine_summaries([s["bar"] for s in used])
+    framing = framing_stats(pose_frames)
 
     report(88, "Checking each rep against the rulebook...")
     assessment = assess_squat_video(reps, framing, bar_summary)

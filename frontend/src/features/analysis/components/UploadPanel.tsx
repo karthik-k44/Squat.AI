@@ -127,7 +127,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
             What a side view cannot show
           </h3>
           <ul className="mt-3 space-y-2 text-xs leading-relaxed text-slate-300">
-            <li>• Stance width, toe angle, knees pushed out, grip, wrists and breathing need another camera angle.</li>
+            <li>• Stance width, toe angle, knees pushed out, grip, wrists, breathing, bar position on the back and the rack walkout are not checked.</li>
             <li>• Joints are located by software, so squats very close to parallel are not called either way.</li>
             <li>• Anything we cannot judge fairly is marked <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">Cannot assess</span>, with the reason.</li>
           </ul>

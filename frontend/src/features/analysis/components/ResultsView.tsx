@@ -16,6 +16,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ result, videoUrl }) =>
 
   const counts: Partial<Record<FindingStatus, number>> = {};
   for (const f of assessment.findings) counts[f.status] = (counts[f.status] ?? 0) + 1;
+  const notSideOn = result.reps.filter((r) => !r.side_view).map((r) => r.rep_number);
 
   const handleSeek = (timeSec: number) => {
     const v = videoRef.current;
@@ -23,6 +24,21 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ result, videoUrl }) =>
     v.currentTime = Math.max(0, timeSec);
     v.pause();
   };
+
+  if (result.reps.length === 0) {
+    // Without a squat the joints may be guesses, so no markings, scores or rules are shown.
+    return (
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <video src={videoUrl} controls playsInline className="max-h-[75vh] w-full rounded-2xl bg-black" />
+        </div>
+        <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-slate-900/70 p-5 lg:col-span-5">
+          <h2 className="text-base font-bold text-white">No squat found</h2>
+          <p className="text-sm leading-relaxed text-slate-200">{assessment.overall_summary}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-12">
@@ -130,13 +146,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ result, videoUrl }) =>
             <div className="rounded-lg bg-slate-950/60 p-2.5">
               <div className="text-[10px] uppercase text-slate-500">Side filmed</div>
               <div className="mt-0.5 font-semibold capitalize text-white">
-                {result.facing_side}
+                {notSideOn.length > 0 && notSideOn.length === result.reps.length
+                  ? "Not side-on"
+                  : result.facing_side}
               </div>
             </div>
           </div>
-          {result.framing_stats.likely_non_side_view && (
+          {notSideOn.length > 0 && (
             <p className="text-amber-300">
-              The camera does not look side-on, so the reps are marked “Cannot assess”.
+              Not filmed from the side, so marked “Cannot assess”: rep {notSideOn.join(", ")}.
             </p>
           )}
           {result.bar_summary.warning && (
@@ -150,11 +168,11 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ result, videoUrl }) =>
           onSeek={handleSeek}
         />
 
-        {/* Side-view limitations summary */}
+        {/* Rules listed once because this app does not check them on each rep */}
         <div className="rounded-xl border border-amber-500/30 bg-slate-900/60 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-              Needs another camera angle ({assessment.side_view_limitations.length})
+              Not checked from a side view ({assessment.side_view_limitations.length})
             </h3>
           </div>
           <div className="space-y-2">

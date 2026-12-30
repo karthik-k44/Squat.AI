@@ -44,11 +44,12 @@ video -> joints (MediaPipe) -> bar (OpenCV) -> reps and measurements -> rulebook
 ```
 
 1. **Joints.** MediaPipe finds the joints about 15 times per second of video.
-2. **Bar.** OpenCV looks for a plate-sized circle that moves up and down with the lifter. If there is none, the app reports that no bar was found.
-3. **Hidden joints.** Any joint behind the plate is marked as estimated, whatever confidence the pose model gives it.
-4. **Measurements.** Hip height splits the video into reps. Each rep gets its depth, back angle, bar drift, pause, heel lift, head tilt and knee position.
-5. **Rulebook checks.** Each measurement is compared with its rule. Values too close to a limit are "cannot assess".
-6. **AI coach.** Gemini receives the rulebook and the measurements (not the video) and writes the summary, explanations and cues. It cannot change a measured result, and any text that contradicts one is discarded.
+2. **Shots.** An edited video is split at its cuts, and each shot is measured on its own. Reps that are not filmed from the side are not judged.
+3. **Bar.** In side views, OpenCV looks for a plate-sized circle that moves up and down with the lifter. If there is none, the app reports that no bar was found.
+4. **Hidden joints.** Any joint behind the plate is marked as estimated, whatever confidence the pose model gives it.
+5. **Measurements.** Hip height splits the video into reps. If nobody squats, the app says so. Each rep gets its depth, back angle, bar drift, pause, heel lift, head tilt and knee position.
+6. **Rulebook checks.** Each measurement is compared with its rule. Values too close to a limit are "cannot assess".
+7. **AI coach.** Gemini receives the rulebook and the measurements (not the video) and writes the summary, explanations and cues. It cannot change a measured result, and any text that contradicts one is discarded.
 
 ## Change a rule
 
@@ -57,6 +58,7 @@ Edit [`skills/squat_standards.yaml`](skills/squat_standards.yaml), then analyze 
 - `document_standard` and `source_quote` hold what the document says.
 - `evaluation` holds how the app checks it. Limits marked `app_setting` are this app's choice, because the document gives no number, and results say so.
 - To change a verdict, edit `evaluation`. Editing only the text changes the coaching, not the result.
+- A rule with `mode: not_measurable`, or with `side_view_status: cannot_assess`, is not judged. It is listed once under the results with the reason.
 - A rule with `mode: agent` has no limit and is judged by Gemini. No rule uses this now, because its verdicts were inconsistent in testing.
 
 ## Project structure
